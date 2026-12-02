@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from "react";
+import { useShortenUrlFormValidation } from "../hooks/useShortenUrlFormValidation";
 
 interface ShortenFormProps {
   onSubmit: (fullUrl: string, customAlias?: string) => Promise<void>;
@@ -6,20 +7,23 @@ interface ShortenFormProps {
 }
 
 export function ShortenForm({ onSubmit, disabled }: ShortenFormProps) {
-  const [fullUrl, setFullUrl] = useState('');
-  const [customAlias, setCustomAlias] = useState('');
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const [fullUrl, setFullUrl] = useState("");
+  const [customAlias, setCustomAlias] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const { validationError, resetValidationErrors, validate } =
+    useShortenUrlFormValidation();
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setValidationError(null);
+    resetValidationErrors();
     setSubmitting(true);
+
     try {
+      if (!validate(fullUrl, customAlias)) return;
       await onSubmit(fullUrl.trim(), customAlias.trim() || undefined);
-      setFullUrl('');
-      setCustomAlias('');
+      setFullUrl("");
+      setCustomAlias("");
     } finally {
       setSubmitting(false);
     }
@@ -37,7 +41,7 @@ export function ShortenForm({ onSubmit, disabled }: ShortenFormProps) {
           onChange={(e) => setFullUrl(e.target.value)}
           disabled={disabled || submitting}
           aria-required="true"
-          aria-describedby={validationError ? 'form-error' : undefined}
+          aria-describedby={validationError ? "form-error" : undefined}
         />
       </div>
 
@@ -61,8 +65,12 @@ export function ShortenForm({ onSubmit, disabled }: ShortenFormProps) {
         </p>
       )}
 
-      <button type="submit" className="btn-primary" disabled={disabled || submitting}>
-        {submitting ? 'Shortening…' : 'Shorten URL'}
+      <button
+        type="submit"
+        className="btn-primary"
+        disabled={disabled || submitting}
+      >
+        {submitting ? "Shortening…" : "Shorten URL"}
       </button>
     </form>
   );

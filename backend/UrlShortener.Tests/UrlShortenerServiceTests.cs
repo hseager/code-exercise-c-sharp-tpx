@@ -4,6 +4,7 @@ using UrlShortener.Api.Data;
 using UrlShortener.Api.Models;
 using UrlShortener.Api.Services;
 using Xunit;
+using Moq;
 
 namespace UrlShortener.Tests;
 
@@ -19,7 +20,7 @@ public class UrlShortenerServiceTests : IDisposable
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         _db = new AppDbContext(options);
-        _sut = new UrlShortenerService(_db);
+        _sut = new UrlShortenerService(_db, new RandomAliasGenerator());
     }
 
     public void Dispose() => _db.Dispose();
@@ -111,7 +112,7 @@ public class UrlShortenerServiceTests : IDisposable
             CustomAlias = "test-alias"
         }, BaseUrl);
 
-        var result =  _sut.GetFullUrlAsync("test-alias").GetAwaiter().GetResult();
+        var result = _sut.GetFullUrlAsync("test-alias").GetAwaiter().GetResult();
 
         result.Should().Be("https://example.com");
     }
@@ -124,37 +125,135 @@ public class UrlShortenerServiceTests : IDisposable
         result.Should().BeNull();
     }
 
-    // --- GetAllAsync ---
+    // --- GetPageAsync ---
+
+    /// <summary>
+    /// Seeds URLs "url-01".."url-NN" with increasing CreatedAt, so "url-NN" is the newest.
+    /// </summary>
+    private async Task SeedUrlsAsync(int count)
+    {
+        var start = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (var i = 1; i <= count; i++)
+        {
+            _db.ShortenedUrls.Add(new ShortenedUrl
+            {
+                Alias = $"url-{i:D2}",
+                FullUrl = $"https://example.com/{i}",
+                CreatedAt = start.AddMinutes(i)
+            });
+        }
+        await _db.SaveChangesAsync();
+    }
 
     [Fact]
-    public async Task GetAllAsync_ReturnsAllUrls()
+    public async Task GetPageAsync_ReturnsAllUrls_WhenTheyFitOnOnePage()
     {
         await _sut.ShortenAsync(new ShortenUrlRequest { FullUrl = "https://one.com", CustomAlias = "one" }, BaseUrl);
         await _sut.ShortenAsync(new ShortenUrlRequest { FullUrl = "https://two.com", CustomAlias = "two" }, BaseUrl);
 
-        var results = (await _sut.GetAllAsync(BaseUrl)).ToList();
+        var result = await _sut.GetPageAsync(1, 10, BaseUrl);
 
-        results.Should().HaveCount(2);
-        results.Should().Contain(r => r.Alias == "one");
-        results.Should().Contain(r => r.Alias == "two");
+        result.Items.Should().HaveCount(2);
+        result.Items.Should().Contain(r => r.Alias == "one");
+        result.Items.Should().Contain(r => r.Alias == "two");
+        result.TotalCount.Should().Be(2);
+        result.TotalPages.Should().Be(1);
     }
 
     [Fact]
-    public async Task GetAllAsync_EachItemHasCorrectShortUrl()
+    public async Task GetPageAsync_EachItemHasCorrectShortUrl()
     {
         await _sut.ShortenAsync(new ShortenUrlRequest { FullUrl = "https://example.com", CustomAlias = "abc" }, BaseUrl);
 
-        var results = (await _sut.GetAllAsync(BaseUrl)).ToList();
+        var result = await _sut.GetPageAsync(1, 10, BaseUrl);
 
-        results.Single().ShortUrl.Should().Be($"{BaseUrl}/abc");
+        result.Items.Single().ShortUrl.Should().Be($"{BaseUrl}/abc");
     }
 
     [Fact]
-    public async Task GetAllAsync_WhenEmpty_ReturnsEmptyList()
+    public async Task GetPageAsync_WhenEmpty_ReturnsEmptyPage()
     {
-        var results = await _sut.GetAllAsync(BaseUrl);
+        var result = await _sut.GetPageAsync(1, 10, BaseUrl);
 
-        results.Should().BeEmpty();
+        result.Items.Should().BeEmpty();
+        result.TotalCount.Should().Be(0);
+        result.TotalPages.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task GetPageAsync_FirstPage_ReturnsNewestUrlsFirst()
+    {
+        await SeedUrlsAsync(25);
+
+        var result = await _sut.GetPageAsync(1, 10, BaseUrl);
+
+        result.Items.Select(i => i.Alias).Should().Equal(
+            "url-25", "url-24", "url-23", "url-22", "url-21",
+            "url-20", "url-19", "url-18", "url-17", "url-16");
+        result.Page.Should().Be(1);
+        result.PageSize.Should().Be(10);
+        result.TotalCount.Should().Be(25);
+        result.TotalPages.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task GetPageAsync_LastPage_ReturnsRemainder()
+    {
+        await SeedUrlsAsync(25);
+
+        var result = await _sut.GetPageAsync(3, 10, BaseUrl);
+
+        result.Items.Select(i => i.Alias).Should().Equal(
+            "url-05", "url-04", "url-03", "url-02", "url-01");
+    }
+
+    [Fact]
+    public async Task GetPageAsync_PagesDoNotOverlap()
+    {
+        await SeedUrlsAsync(25);
+
+        var page1 = await _sut.GetPageAsync(1, 10, BaseUrl);
+        var page2 = await _sut.GetPageAsync(2, 10, BaseUrl);
+        var page3 = await _sut.GetPageAsync(3, 10, BaseUrl);
+
+        var all = page1.Items.Concat(page2.Items).Concat(page3.Items).Select(i => i.Alias).ToList();
+        all.Should().HaveCount(25).And.OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task GetPageAsync_PageBeyondEnd_ReturnsEmptyItemsWithCorrectTotal()
+    {
+        await SeedUrlsAsync(5);
+
+        var result = await _sut.GetPageAsync(2, 10, BaseUrl);
+
+        result.Items.Should().BeEmpty();
+        result.TotalCount.Should().Be(5);
+        result.TotalPages.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GetPageAsync_SameCreatedAt_OrdersByIdDescending()
+    {
+        var sameTime = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        _db.ShortenedUrls.AddRange(
+            new ShortenedUrl { Alias = "first", FullUrl = "https://a.com", CreatedAt = sameTime },
+            new ShortenedUrl { Alias = "second", FullUrl = "https://b.com", CreatedAt = sameTime });
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.GetPageAsync(1, 10, BaseUrl);
+
+        result.Items.Select(i => i.Alias).Should().Equal("second", "first");
+    }
+
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(1, 0)]
+    [InlineData(-1, 10)]
+    public async Task GetPageAsync_InvalidArguments_Throws(int page, int pageSize)
+    {
+        await _sut.Invoking(s => s.GetPageAsync(page, pageSize, BaseUrl))
+            .Should().ThrowAsync<ArgumentOutOfRangeException>();
     }
 
     // --- DeleteAsync ---
@@ -177,5 +276,50 @@ public class UrlShortenerServiceTests : IDisposable
         var result = await _sut.DeleteAsync("ghost");
 
         result.Should().BeFalse();
+    }
+
+
+    // Check that an alias is only generated when a custom alias isn't provided
+    [Fact]
+    public async Task ShortenAsync_WithoutCustomAlias_UsesGeneratedAlias()
+    {
+        var generator = new Mock<IAliasGenerator>();
+        generator.Setup(g => g.Generate()).Returns("gen1234");
+        var sut = new UrlShortenerService(_db, generator.Object);
+
+        var result = await sut.ShortenAsync(
+            new ShortenUrlRequest { FullUrl = "https://example.com" }, BaseUrl);
+
+        result.Alias.Should().Be("gen1234");
+        result.ShortUrl.Should().Be($"{BaseUrl}/gen1234");
+        generator.Verify(g => g.Generate(), Times.Once);
+    }
+
+    // Check that an alias isn't generated when providing a custom alias
+    [Fact]
+    public async Task ShortenAsync_WithCustomAlias_DoesNotCallGenerator()
+    {
+        var generator = new Mock<IAliasGenerator>();
+        var sut = new UrlShortenerService(_db, generator.Object);
+
+        await sut.ShortenAsync(
+            new ShortenUrlRequest { FullUrl = "https://example.com", CustomAlias = "mine" }, BaseUrl);
+
+        generator.Verify(g => g.Generate(), Times.Never);
+    }
+
+    // Check that an error throws when we try to generate an alias that already exists 
+    // (we could look at changing the method to regenerate the alias if it already exists instead of throwing in a later iteration)
+    [Fact]
+    public async Task ShortenAsync_WhenGeneratedAliasAlreadyExists_Throws()
+    {
+        var generator = new Mock<IAliasGenerator>();
+        generator.Setup(g => g.Generate()).Returns("dupe123");
+        var sut = new UrlShortenerService(_db, generator.Object);
+
+        await sut.ShortenAsync(new ShortenUrlRequest { FullUrl = "https://a.com" }, BaseUrl);
+
+        await sut.Invoking(s => s.ShortenAsync(new ShortenUrlRequest { FullUrl = "https://b.com" }, BaseUrl))
+            .Should().ThrowAsync<InvalidOperationException>();
     }
 }

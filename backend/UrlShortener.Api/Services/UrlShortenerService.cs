@@ -7,10 +7,12 @@ namespace UrlShortener.Api.Services;
 public class UrlShortenerService : IUrlShortenerService
 {
     private readonly AppDbContext _db;
+    private readonly IAliasGenerator _aliasGenerator;
 
-    public UrlShortenerService(AppDbContext db)
+    public UrlShortenerService(AppDbContext db, IAliasGenerator aliasGenerator)
     {
         _db = db;
+        _aliasGenerator = aliasGenerator;
     }
 
     public async Task<ShortenUrlResponse> ShortenAsync(ShortenUrlRequest request, string baseUrl)
@@ -19,7 +21,8 @@ public class UrlShortenerService : IUrlShortenerService
             ? GenerateAlias()
             : request.CustomAlias.Trim();
 
-        if (!IsThisThingValidOrNot(alias))
+        // Review - Better naming of methods, renamed IsThisThingValidOrNot to IsAliasValid.
+        if (!IsAliasValid(alias))
             throw new ArgumentException("Alias may only contain letters, numbers, and hyphens (2–64 characters).");
 
         var exists = await _db.ShortenedUrls.AnyAsync(u => u.Alias == alias);
@@ -52,11 +55,20 @@ public class UrlShortenerService : IUrlShortenerService
         return entry?.FullUrl;
     }
 
-    public async Task<IEnumerable<UrlListItem>> GetAllAsync(string baseUrl)
+    // Notes - Choosing to do pagination properly on the serverside rather than for just UX on the client side. 
+    public async Task<PagedResult<UrlListItem>> GetPageAsync(int page, int pageSize, string baseUrl)
     {
-        return await _db.ShortenedUrls
+        ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+
+        var totalCount = await _db.ShortenedUrls.CountAsync();
+
+        var items = await _db.ShortenedUrls
             .AsNoTracking()
             .OrderByDescending(u => u.CreatedAt)
+            .ThenByDescending(u => u.Id) // tiebreaker so rows never shift between pages
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .Select(u => new UrlListItem
             {
                 Alias = u.Alias,
@@ -64,6 +76,14 @@ public class UrlShortenerService : IUrlShortenerService
                 ShortUrl = $"{baseUrl}/{u.Alias}"
             })
             .ToListAsync();
+
+        return new PagedResult<UrlListItem>
+        {
+            Items = items,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
     }
 
     public async Task<bool> DeleteAsync(string alias)
@@ -73,26 +93,27 @@ public class UrlShortenerService : IUrlShortenerService
         // The method uses asynchronous operations to ensure non-blocking database access, which is important for scalability and performance in web applications.
         // The use of AsNoTracking in the GetFullUrlAsync and GetAllAsync methods improves performance for read-only queries by not tracking the returned entities in the DbContext's change tracker.
         // The GenerateAlias and IsValidAlias methods are placeholders for the logic to generate a unique alias and validate the alias format, respectively. The actual implementation of these methods would depend on the specific requirements of the URL shortening service.
-        
-        ShortenedUrl entry = await _db.ShortenedUrls.FirstOrDefaultAsync(u => u.Alias == alias);
+
+        // Review - Either use ShortenedUrl? or var here to fix the warning
+        var entry = await _db.ShortenedUrls.FirstOrDefaultAsync(u => u.Alias == alias);
         if (entry is null)
             return false;
 
-        _db.SaveChangesAsync();
+        // Review - _db.SaveChangesAsync() needs to happen after removing the DB entry and needs to be awaited before the method returns. This is incase the call throws an error.
         _db.ShortenedUrls.Remove(entry);
-       
-     
+
+        await _db.SaveChangesAsync();
+
         return true;
     }
 
     // --- Private helpers ---
-
-    private static string GenerateAlias()
+    private string GenerateAlias()
     {
-        return new string(""); // Placeholder for alias generation logic
+        return _aliasGenerator.Generate();
     }
 
-    private static bool IsThisThingValidOrNot(string alias)
+    private static bool IsAliasValid(string alias)
     {
         if (alias.Length < 2 || alias.Length > 64)
             return false;

@@ -1,28 +1,3 @@
-## Coding Assessment Tasks
-
-### Intro
-This is a URL shortener that has been created by a junior engineer. Your task is to review the solution, check that it works and find any errors they may have made as well as complete the fixes and TODOs listed below.
-
-This solution has been pre-seeded with data in the database already.
-
-Note that these are not necessarily in the order you will need to address them.
-
-### Fixes
-
-- **Fix Delete Behaviour:** The client has reported strange behaviour whenc clicking on delete on a URL, investigate and fix the issue
-- **Generate Alias:** Implement the ```generateAlias``` function
-- **UI Implementation:** Build out the UI to display the URLs on the main page
-
-### TODO
-
-- Add paging for for the retrieval of the URLs
-- Sort URLs by their creation date
-- Create the Docker commands to run the solution
-- Replace this ReadMe with an appropriate one
-
----
-
-
 # Snip – URL Shortener
 
 A full-stack URL shortener built with **C# / ASP.NET Core 8** (backend) and **React + TypeScript** (frontend), containerised with Docker.
@@ -47,12 +22,12 @@ The frontend proxies API calls through Nginx in production, so there are no CORS
 
 The API matches the provided `openapi.yaml` contract exactly.
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/shorten` | Create a shortened URL |
-| `GET` | `/urls` | List all shortened URLs |
-| `GET` | `/{alias}` | Redirect to the full URL |
-| `DELETE` | `/{alias}` | Delete a shortened URL |
+| Method   | Path       | Description              |
+| -------- | ---------- | ------------------------ |
+| `POST`   | `/shorten` | Create a shortened URL   |
+| `GET`    | `/urls`    | List all shortened URLs  |
+| `GET`    | `/{alias}` | Redirect to the full URL |
+| `DELETE` | `/{alias}` | Delete a shortened URL   |
 
 ### POST /shorten
 
@@ -88,7 +63,7 @@ Returns `400` if the URL is invalid, the alias is malformed, or the alias is alr
 
 ### GET /{alias}
 
-Returns `302 Redirect` to the full URL, or `404` if the alias doesn't exist.
+Returns `308 Permanent Redirect` to the full URL, or `404` if the alias doesn't exist.
 
 ### DELETE /{alias}
 
@@ -102,7 +77,7 @@ Returns `204 No Content` on success, `404` if alias not found.
 
 **Alias validation** — Aliases must be 2–64 characters, containing only letters, numbers, and hyphens. This mirrors typical URL shortener conventions and avoids characters that are awkward in URLs.
 
-**Random alias generation** — 
+**Random alias generation** — Random aliases are generated with `RandomAliasGenerator`. These are 7 characters long and made up of random latin characters and numbers to ensure URL safety. Generating an alias that already exists throws an error. We could improve this by attempting to regenerate the alias.
 
 **Error handling** — A global exception middleware catches unhandled exceptions and returns a clean JSON `{ "error": "..." }` envelope. Domain errors (duplicate alias, invalid input) are surfaced as typed exceptions from the service layer, translated to 400s in the controller.
 
@@ -111,3 +86,26 @@ Returns `204 No Content` on success, `404` if alias not found.
 **Frontend** — Intentionally lightweight: a custom hook (`useUrlShortener`) owns all state and API interaction; components are purely presentational. No external state management library is needed at this scale.
 
 **CORS** — Allowed origins are configured in `appsettings.json`. In the Docker Compose setup, the Nginx reverse proxy means the frontend and API appear on the same origin to the browser, so CORS is only relevant in local development.
+
+## Local Development
+
+### Docker Compose
+
+These commands can be used for running the project locally with docker compose.
+
+```
+docker compose up --build      # build and start both services
+docker compose up -d           # start in the background
+docker compose logs -f backend # follow one service's logs
+docker compose down            # stop all services
+```
+
+### Frontend Development
+
+It's useful to be able to hotreload frontend changes for fast development. The frontend docker container can be stopped and Vite can be run locally instead.
+
+```
+docker compose stop frontend
+cd frontend
+npm run dev
+```

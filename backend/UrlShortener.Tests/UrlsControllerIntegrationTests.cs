@@ -59,12 +59,12 @@ public class UrlsControllerIntegrationTests : IClassFixture<WebApplicationFactor
             fullUrl = "https://example.com/some/path"
         });
 
-        if(!response.IsSuccessStatusCode)
+        if (!response.IsSuccessStatusCode)
         {
             var errorContent = await response.Content.ReadAsStringAsync();
             throw new Exception($"Request failed with status code {response.StatusCode}: {errorContent}");
         }
-        //response.StatusCode.Should().Be(HttpStatusCode.Created);
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<ShortenUrlResponse>();
         body!.ShortUrl.Should().Contain("/");
         body.FullUrl.Should().Be("https://example.com/some/path");
@@ -153,9 +153,55 @@ public class UrlsControllerIntegrationTests : IClassFixture<WebApplicationFactor
         var response = await client.GetAsync("/urls");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadFromJsonAsync<List<UrlListItem>>();
-        body!.Should().Contain(u => u.Alias == "list-one");
-        body.Should().Contain(u => u.Alias == "list-two");
+        var body = await response.Content.ReadFromJsonAsync<PagedResult<UrlListItem>>();
+        body!.Items.Should().Contain(u => u.Alias == "list-one");
+        body.Items.Should().Contain(u => u.Alias == "list-two");
+    }
+
+    [Fact]
+    public async Task Get_Urls_WithoutQuery_UsesDefaultPaging()
+    {
+        var client = CreateClient();
+
+        var response = await client.GetAsync("/urls");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<PagedResult<UrlListItem>>();
+        body!.Page.Should().Be(1);
+        body.PageSize.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task Get_Urls_WithPageSize_ReturnsRequestedPage()
+    {
+        var client = CreateClient();
+        for (var i = 1; i <= 3; i++)
+            await client.PostAsJsonAsync("/shorten", new { fullUrl = $"https://example.com/{i}", customAlias = $"page-{i}" });
+
+        var response = await client.GetAsync("/urls?page=2&pageSize=2");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<PagedResult<UrlListItem>>();
+        // The database is shared with other tests in this class, so assert relative to
+        // TotalCount rather than exact numbers. We added 3, so page 2 of size 2 is non-empty.
+        body!.Page.Should().Be(2);
+        body.PageSize.Should().Be(2);
+        body.TotalCount.Should().BeGreaterThanOrEqualTo(3);
+        body.TotalPages.Should().Be((int)Math.Ceiling(body.TotalCount / 2.0));
+        body.Items.Should().HaveCountGreaterThan(0).And.HaveCountLessThanOrEqualTo(2);
+    }
+
+    [Theory]
+    [InlineData("/urls?page=0")]
+    [InlineData("/urls?pageSize=0")]
+    [InlineData("/urls?pageSize=101")]
+    public async Task Get_Urls_InvalidPaging_Returns400(string url)
+    {
+        var client = CreateClient();
+
+        var response = await client.GetAsync(url);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     // --- DELETE /{alias} ---
