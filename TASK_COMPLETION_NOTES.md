@@ -1,7 +1,3 @@
-# TODO
-
-- Update this completion notes file with changes
-
 # Completed tasks
 
 - Added "Review - " comments for feedback to the Junior developer who built this
@@ -29,7 +25,7 @@
 
 # AI Usage
 
-I've used AI assistance in some areas to improve the speed of delivery. It's been used for research and assistenace but it hasn't been used to generate code.
+I've used AI assistance in some areas to improve the speed of delivery. It's been used for research and assistance with writing unit tests.
 
 - Assitance with writing unit tests for `RandomAliasGeneratorTest`
 - Best way to implement `generateAlias()` using .NET framework

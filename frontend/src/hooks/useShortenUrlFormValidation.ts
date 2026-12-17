@@ -9,6 +9,16 @@ interface UseFormValidationReturn {
 // Notes - Instead of duplicating the alias validation between frontend & backend, we could expose an endpoint from the controller to validate the alias before submitting the form.
 const ALIAS_PATTERN = /^[a-zA-Z0-9-]{2,64}$/;
 
+/* Tech Review -  
+  - I moved the form validation into its own hook to separate concerns and so that it's easier to write tests for
+  
+  _If I had more time_
+    - Ideally the alias validation logic wouldn't be duplicated between the backend & frontend, and 
+    could be handled only on the serverside
+    - This logic could get out of sync if the requirements change over time
+    - Although balancing between client side and server side validation can be tricky
+    - We could use a validation library like zod
+*/
 export const useShortenUrlFormValidation = (): UseFormValidationReturn => {
   const [validationError, setValidationError] = useState<string | null>(null);
 

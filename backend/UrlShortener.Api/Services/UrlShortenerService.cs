@@ -17,6 +17,17 @@ public class UrlShortenerService : IUrlShortenerService
 
     public async Task<ShortenUrlResponse> ShortenAsync(ShortenUrlRequest request, string baseUrl)
     {
+        /* Tech Review - 
+            - I researched the best way to implement RandomAliasGenerator.generateAlias() in .NET
+            - I created a RandomAliasGenerator class that extends an IAliasGenerator interface so that we
+            can create other types of AliasGenerators in the future
+            
+            _If I had more time_
+            - It throws an error if it generates a random alias that already exists, ideally we would retry 
+            to regenerate it again if it clashes
+            - Check IsAliasValid more thoroughly and make sure it doesn't allow non-URL safe characters like 
+            non-latin or accented characters
+        */
         var alias = string.IsNullOrWhiteSpace(request.CustomAlias)
             ? GenerateAlias()
             : request.CustomAlias.Trim();

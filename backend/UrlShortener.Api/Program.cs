@@ -44,6 +44,10 @@ using (var scope = app.Services.CreateScope())
 
     // Notes - The readme says that it's preseeded, but I can't find the code anywhere.
     // Adding some demo seed data for testing pagination and ordering
+    /* Tech Review - 
+        - The README mentioned pre-seeded data, but I didn't notice any so I created some so that testing 
+        the pagination is easier
+    */
     if (!db.ShortenedUrls.Any())
     {
         db.ShortenedUrls.AddRange(

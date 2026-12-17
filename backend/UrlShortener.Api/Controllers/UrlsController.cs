@@ -20,6 +20,10 @@ public class UrlsController : ControllerBase
 
     // Review - Improve tab formatting. This isn't calling the service to shorten the URL, only sending a success 200.
     // POST /shorten
+    /* Tech Review - 
+        - I catch InvalidOperationException here if an alias already exists and return a 400 BadRequest instead
+        of it being caught by the global exception handler and return a 500 Server error
+    */
     [HttpPost("shorten")]
     public async Task<IActionResult> Shorten([FromBody] ShortenUrlRequest request)
     {
@@ -42,6 +46,17 @@ public class UrlsController : ControllerBase
     private const int MaxPageSize = 100;
 
     // GET /urls?page=1&pageSize=10
+    /* Tech Review -  
+        - I chose to do this on the serverside rather than just on the client side. 
+    If this was an internal tool with a few users, then maybe client side would be okay. But if this was
+    public facing or had lots of users and data, then performance could be an issue and server-side would
+    be best.
+
+    _If I had more time_
+        - We could setup a caching layer to improve the performance
+        - If we wanted to reuse the Pagination in other areas of the frontend, we could move more of the
+         frontend logic into the usePagination React hook, and the Pagination type already handles generic List types
+    */
     [HttpGet("urls")]
     [ProducesResponseType(typeof(PagedResult<UrlListItem>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -69,6 +84,9 @@ public class UrlsController : ControllerBase
     // GET /{alias}  — redirect
     [HttpGet("{alias}")]
     // Review - Should return a 308 Permanent Redirect instead of a 302 Found
+    /* Tech Review - 
+        - I return a 308 Permanent Redirect with the fullUrl as the specified URL instead of a 302 Found
+    */
     [ProducesResponseType(StatusCodes.Status308PermanentRedirect)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RedirectToUrl(string alias)
@@ -85,6 +103,10 @@ public class UrlsController : ControllerBase
     }
 
     // DELETE /{alias}
+    /* Tech Review - 
+       - Added better logging around this controller as _logger wasn't being used
+       - Added basic Info, Debug logging
+    */
     [HttpDelete("{alias}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

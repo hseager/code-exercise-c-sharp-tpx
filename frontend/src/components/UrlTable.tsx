@@ -5,6 +5,15 @@ interface UrlTableProps {
   onDelete: (alias: string) => void;
 }
 
+/* Tech Review - 
+  - I reused the existing CSS class styles for this table
+  - I added a confirmation dialog when deleting a record as it's generally good UX with destructive actions
+  - I had to change the existing tests to support this
+
+  _If I had more time_
+  - It would be nice to use a component library for the confirmation dialog with better styling
+  rather than using the default window.confirm.
+*/
 export const UrlTable = ({ urls, onDelete }: UrlTableProps) => {
   if (urls.length === 0)
     return <p className="empty-state">no shortened urls yet</p>;
